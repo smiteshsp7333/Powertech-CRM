@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   ShieldCheck,
   Building2,
+  Monitor,
 } from 'lucide-react';
 
 interface ExecutiveHeaderProps {
@@ -19,6 +20,8 @@ interface ExecutiveHeaderProps {
   onOpenEntryModal: () => void;
   onOpenDateAuthModal?: () => void;
   unlockedDatesCount?: number;
+  activeBrowsersCount?: number;
+  onOpenBrowsersModal?: () => void;
 }
 
 export default function ExecutiveHeader({
@@ -29,6 +32,8 @@ export default function ExecutiveHeader({
   onOpenEntryModal,
   onOpenDateAuthModal,
   unlockedDatesCount = 0,
+  activeBrowsersCount = 0,
+  onOpenBrowsersModal,
 }: ExecutiveHeaderProps) {
   const [timeStr, setTimeStr] = useState('');
 
@@ -65,7 +70,20 @@ export default function ExecutiveHeader({
 
         {/* User Profile & Cross-System Switcher & Logout */}
         {currentUser && (
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap justify-end">
+            {/* Active Super Admin Browsers Pill */}
+            {isSuperAdmin && onOpenBrowsersModal && (
+              <button
+                type="button"
+                onClick={onOpenBrowsersModal}
+                title="View logged-in Super Admin browsers"
+                className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-bold text-emerald-300 transition-all cursor-pointer shadow-sm"
+              >
+                <Monitor className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{activeBrowsersCount} {activeBrowsersCount === 1 ? 'Browser' : 'Browsers'}</span>
+              </button>
+            )}
+
             {/* Quick Switch to CRM Dashboard */}
             {isSuperAdmin && (
               <Link

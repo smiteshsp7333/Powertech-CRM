@@ -2,9 +2,61 @@ import { Enquiry } from '../../types';
 import { DEMO_ENQUIRIES } from '../../services/mockData';
 
 const REDIS_ENQUIRIES_KEY = 'powertech_crm_enquiries_clean_v3';
+const REDIS_ENQUIRIES_VERSION_KEY = 'powertech_crm_enquiries_version_v1';
 
 let serverEnquiriesMemoryCache: Enquiry[] | null = null;
+let serverEnquiriesVersionCache: string = String(Date.now());
 let hasPurgedOldRedisKeys = false;
+
+export async function getCloudEnquiriesVersion(): Promise<string> {
+  const { url, token } = getCredentials();
+  if (url && token) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(['GET', REDIS_ENQUIRIES_VERSION_KEY]),
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json && json.result) {
+          serverEnquiriesVersionCache = String(json.result);
+          return serverEnquiriesVersionCache;
+        }
+      }
+      await bumpCloudEnquiriesVersion();
+      return serverEnquiriesVersionCache;
+    } catch (err) {
+      console.error('Error reading CRM enquiries version from Redis:', err);
+    }
+  }
+  return serverEnquiriesVersionCache;
+}
+
+export async function bumpCloudEnquiriesVersion(): Promise<string> {
+  serverEnquiriesVersionCache = String(Date.now());
+  const { url, token } = getCredentials();
+  if (url && token) {
+    try {
+      await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(['SET', REDIS_ENQUIRIES_VERSION_KEY, serverEnquiriesVersionCache]),
+        cache: 'no-store',
+      });
+    } catch (err) {
+      console.error('Error updating CRM enquiries version in Redis:', err);
+    }
+  }
+  return serverEnquiriesVersionCache;
+}
 
 function getCredentials() {
   const url =
@@ -100,9 +152,12 @@ export async function saveCloudEnquiries(enquiries: Enquiry[]): Promise<Enquiry[
         body: JSON.stringify(['SET', REDIS_ENQUIRIES_KEY, JSON.stringify(enquiries)]),
         cache: 'no-store',
       });
+      await bumpCloudEnquiriesVersion();
     } catch (err) {
       console.error('Failed to persist CRM enquiries to Upstash Redis:', err);
     }
+  } else {
+    await bumpCloudEnquiriesVersion();
   }
 
   return enquiries;
@@ -152,9 +207,23 @@ export async function updateEnquiryField(
     createdAt: new Date().toISOString(),
   };
 
+  // Preserve existing attachment fileData if incoming metadata omits it
+  let mergedFields = { ...fields };
+  if (Array.isArray(fields.attachments)) {
+    const existingAttMap = new Map(
+      (existing.attachments || []).map((att) => [att.id, att])
+    );
+    mergedFields.attachments = fields.attachments.map((att) => {
+      if (!att.fileData && existingAttMap.has(att.id)) {
+        return { ...att, fileData: existingAttMap.get(att.id)!.fileData };
+      }
+      return att;
+    });
+  }
+
   const updated: Enquiry = {
     ...existing,
-    ...fields,
+    ...mergedFields,
     timeline: [newTimelineItem, ...(existing.timeline || [])],
   };
 

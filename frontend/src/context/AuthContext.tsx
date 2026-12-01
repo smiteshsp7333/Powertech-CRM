@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserProfile, ModuleName, PermissionAction } from '../types';
 import { api } from '../services/api';
+import { syncSuperAdminSession, removeSuperAdminSession } from '../lib/auth/browserSession';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -64,14 +65,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(userProfile);
       localStorage.setItem('powertech_token', accessToken);
       localStorage.setItem('powertech_user', JSON.stringify(userProfile));
+
+      if (userProfile.roleName === 'Super Admin' || userProfile.isSystem) {
+        await syncSuperAdminSession({
+          portal: 'CRM',
+          userName: userProfile.name,
+          identifier: userProfile.email,
+          isExplicitLogin: true,
+        });
+      }
     }
   };
 
   const logout = () => {
+    const wasSuperAdmin = user?.roleName === 'Super Admin' || user?.isSystem;
     setToken(null);
     setUser(null);
     localStorage.removeItem('powertech_token');
     localStorage.removeItem('powertech_user');
+    if (wasSuperAdmin) {
+      removeSuperAdminSession().finally(() => {
+        window.location.href = '/login';
+      });
+      return;
+    }
     window.location.href = '/login';
   };
 

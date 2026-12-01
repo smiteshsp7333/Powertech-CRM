@@ -24,8 +24,12 @@ import {
   Building2,
   ExternalLink,
   BookOpen,
+  Monitor,
 } from 'lucide-react';
 import { ModuleName } from '../../types';
+import { syncSuperAdminSession, fetchSuperAdminSessions } from '../../lib/auth/browserSession';
+import type { SuperAdminBrowserSession } from '../../lib/auth/cloudSessionStore';
+import SuperAdminBrowsersModal from '../common/SuperAdminBrowsersModal';
 
 interface NavItem {
   name: string;
@@ -135,12 +139,39 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading, logout, hasPermission, switchRoleDemo } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
+  const [browsersModalOpen, setBrowsersModalOpen] = useState(false);
+  const [adminSessions, setAdminSessions] = useState<SuperAdminBrowserSession[]>([]);
+
+  const isSuperAdmin = user?.roleName === 'Super Admin' || Boolean(user?.isSystem);
 
   useEffect(() => {
     if (!isLoading && !user) {
       router.replace('/login');
     }
   }, [user, isLoading, router]);
+
+  useEffect(() => {
+    if (!user || !isSuperAdmin) return;
+    const syncAdmin = async (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const res = await syncSuperAdminSession({
+        portal: 'CRM',
+        userName: user.name,
+        identifier: user.email,
+        force,
+      });
+      if (res) {
+        if (res.revoked) {
+          logout();
+          return;
+        }
+        setAdminSessions(res.sessions);
+      }
+    };
+    syncAdmin(true);
+    const timer = setInterval(() => syncAdmin(false), 300000);
+    return () => clearInterval(timer);
+  }, [user, isSuperAdmin]);
 
   // Filter navigation links based on user role permissions
   const permittedNavItems = NAV_ITEMS.filter((item) => {
@@ -260,8 +291,24 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          {/* Quick Demo Role Switcher */}
+          {/* Quick Demo Role Switcher & Active Browsers */}
           <div className="flex items-center gap-3">
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setBrowsersModalOpen(true);
+                  const fresh = await fetchSuperAdminSessions();
+                  if (fresh) setAdminSessions(fresh.sessions);
+                }}
+                title="View logged-in Super Admin browsers"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-bold text-emerald-300 transition-colors cursor-pointer shadow-sm"
+              >
+                <Monitor className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{adminSessions.length} {adminSessions.length === 1 ? 'Browser' : 'Browsers'}</span>
+              </button>
+            )}
+
             <div className="relative">
               <button
                 onClick={() => setRoleDropdownOpen(!roleDropdownOpen)}
@@ -359,6 +406,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {/* Content Body */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-[#0a0f1d]">{children}</main>
       </div>
+
+      {isSuperAdmin && (
+        <SuperAdminBrowsersModal
+          isOpen={browsersModalOpen}
+          onClose={() => setBrowsersModalOpen(false)}
+          sessions={adminSessions}
+          onSessionsChange={setAdminSessions}
+        />
+      )}
     </div>
   );
 }

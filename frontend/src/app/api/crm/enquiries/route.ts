@@ -4,19 +4,28 @@ import {
   saveSingleCloudEnquiry,
   updateEnquiryField,
   deleteCloudEnquiry,
+  getCloudEnquiriesVersion,
 } from '../../../../lib/crm/cloudCrmStore';
 import { Enquiry } from '../../../../types';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
+function stripAttachmentBodies(enq: Enquiry): Enquiry {
+  if (!enq.attachments || enq.attachments.length === 0) return enq;
+  return {
+    ...enq,
+    attachments: enq.attachments.map(({ fileData: _omitted, ...meta }) => meta),
+  };
+}
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const singleId = searchParams.get('id');
-    const all = await getCloudEnquiries();
 
     if (singleId) {
+      const all = await getCloudEnquiries();
       const found = all.find((e) => e.id === singleId);
       if (!found) {
         return NextResponse.json({ success: false, error: 'Enquiry not found' }, { status: 404 });
@@ -24,6 +33,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, data: found });
     }
 
+    const clientVersion = searchParams.get('version');
+    const serverVersion = await getCloudEnquiriesVersion();
+    if (clientVersion && serverVersion && clientVersion === serverVersion) {
+      return NextResponse.json({
+        success: true,
+        unchanged: true,
+        version: serverVersion,
+      });
+    }
+
+    const all = await getCloudEnquiries();
     const search = (searchParams.get('search') || '').trim().toLowerCase();
     const status = searchParams.get('status') || '';
     const customerType = searchParams.get('customerType') || '';
@@ -60,12 +80,12 @@ export async function GET(req: NextRequest) {
     const total = filtered.length;
     const totalPages = Math.ceil(total / limit) || 1;
     const startIndex = (page - 1) * limit;
-    const paginated = filtered.slice(startIndex, startIndex + limit);
+    const paginated = filtered.slice(startIndex, startIndex + limit).map(stripAttachmentBodies);
 
     return NextResponse.json({
       success: true,
       data: paginated,
-      all: filtered,
+      version: serverVersion,
       pagination: {
         page,
         limit,
@@ -127,7 +147,8 @@ export async function POST(req: NextRequest) {
     };
 
     const updated = await saveSingleCloudEnquiry(newEnquiry);
-    return NextResponse.json({ success: true, data: newEnquiry, all: updated });
+    const version = await getCloudEnquiriesVersion();
+    return NextResponse.json({ success: true, data: stripAttachmentBodies(newEnquiry), total: updated.length, version });
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to save enquiry' },
@@ -153,7 +174,12 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: false, error: result.error }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, data: result.enquiry });
+    const version = await getCloudEnquiriesVersion();
+    return NextResponse.json({
+      success: true,
+      data: result.enquiry ? stripAttachmentBodies(result.enquiry) : null,
+      version,
+    });
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to update enquiry' },
@@ -172,7 +198,8 @@ export async function DELETE(req: NextRequest) {
     }
 
     const updated = await deleteCloudEnquiry(id);
-    return NextResponse.json({ success: true, all: updated });
+    const version = await getCloudEnquiriesVersion();
+    return NextResponse.json({ success: true, total: updated.length, version });
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to delete enquiry' },

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
 import { SYSTEM_ACCOUNTS } from '../../lib/ledger/companies';
 import { UserSession } from '../../types/ledger';
+import { syncSuperAdminSession } from '../../lib/auth/browserSession';
 import {
   Building2,
   Lock,
@@ -32,7 +33,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   // Handle Login for Daily Billing Ledger
-  const handleLedgerLogin = (e: React.FormEvent) => {
+  const handleLedgerLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
@@ -64,6 +65,15 @@ export default function LoginPage() {
         localStorage.setItem('billing_ledger_session', JSON.stringify(session));
       }
 
+      if (account.role === 'SUPER_ADMIN') {
+        await syncSuperAdminSession({
+          portal: 'LEDGER',
+          userName: session.name,
+          identifier: session.username || session.email,
+          isExplicitLogin: true,
+        });
+      }
+
       setLoading(false);
       router.push('/ledger');
       return;
@@ -86,6 +96,13 @@ export default function LoginPage() {
       if (typeof window !== 'undefined') {
         localStorage.setItem('billing_ledger_session', JSON.stringify(session));
       }
+
+      await syncSuperAdminSession({
+        portal: 'LEDGER',
+        userName: session.name,
+        identifier: session.username || session.email,
+        isExplicitLogin: true,
+      });
 
       setLoading(false);
       router.push('/ledger');

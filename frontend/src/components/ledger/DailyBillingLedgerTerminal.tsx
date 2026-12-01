@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { UserSession, CompanyDailyEntry } from '../../types/ledger';
 import {
@@ -10,6 +10,13 @@ import {
   sanitizeEntry,
   STORAGE_KEY,
 } from '../../lib/ledger/store';
+import {
+  syncSuperAdminSession,
+  fetchSuperAdminSessions,
+  removeSuperAdminSession,
+} from '../../lib/auth/browserSession';
+import type { SuperAdminBrowserSession } from '../../lib/auth/cloudSessionStore';
+import SuperAdminBrowsersModal from '../common/SuperAdminBrowsersModal';
 import ExecutiveHeader from './ExecutiveHeader';
 import MasterConsolidatedView from './MasterConsolidatedView';
 import CompanyEntryView from './CompanyEntryView';
@@ -37,13 +44,36 @@ export default function DailyBillingLedgerTerminal() {
   const [entryModalOpen, setEntryModalOpen] = useState(false);
   const [modalCompanyId, setModalCompanyId] = useState<string | undefined>(undefined);
   const [dateAuthModalOpen, setDateAuthModalOpen] = useState(false);
+  const [browsersModalOpen, setBrowsersModalOpen] = useState(false);
+  const [adminSessions, setAdminSessions] = useState<SuperAdminBrowserSession[]>([]);
 
-  const syncFromCloud = async () => {
+  const ledgerVersionRef = useRef<string | null>(null);
+  const lastSyncAtRef = useRef<number>(0);
+
+  const syncFromCloud = async (force = false) => {
+    if (!force && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - lastSyncAtRef.current < 15000) {
+      return;
+    }
+
     try {
-      const res = await fetch('/api/ledger', { cache: 'no-store' });
+      const url =
+        !force && ledgerVersionRef.current
+          ? `/api/ledger?version=${encodeURIComponent(ledgerVersionRef.current)}`
+          : '/api/ledger';
+      const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) {
+        lastSyncAtRef.current = Date.now();
         const data = await res.json();
+        if (data?.unchanged) {
+          if (data.version) ledgerVersionRef.current = String(data.version);
+          return;
+        }
         if (data) {
+          if (data.version) ledgerVersionRef.current = String(data.version);
           if (data.entries) {
             const sanitizedMap: Record<string, CompanyDailyEntry> = {};
             Object.keys(data.entries).forEach((k) => {
@@ -75,6 +105,7 @@ export default function DailyBillingLedgerTerminal() {
   useEffect(() => {
     setIsMounted(true);
 
+    let activeUser: UserSession | null = null;
     if (typeof window !== 'undefined') {
       const rawUser = localStorage.getItem('billing_ledger_session');
       if (!rawUser) {
@@ -84,6 +115,7 @@ export default function DailyBillingLedgerTerminal() {
       try {
         const parsed = JSON.parse(rawUser);
         if (parsed && (parsed.email || parsed.username)) {
+          activeUser = parsed;
           setCurrentUser(parsed);
         } else {
           router.replace('/login');
@@ -101,17 +133,45 @@ export default function DailyBillingLedgerTerminal() {
     setEntries(loaded);
 
     // 2. Fetch latest live cloud database
-    syncFromCloud();
+    syncFromCloud(true);
 
-    // 3. Keep all devices in real-time sync with 10s auto-polling
-    const interval = setInterval(syncFromCloud, 10000);
+    // Register / check Super Admin browser session
+    const trackAdminSession = async (force = false) => {
+      if (!activeUser || activeUser.role !== 'SUPER_ADMIN') return;
+      if (!force && typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const sessRes = await syncSuperAdminSession({
+        portal: 'LEDGER',
+        userName: activeUser.name || 'Super Admin',
+        identifier: activeUser.username || activeUser.email || 'Dubai@3050',
+        force,
+      });
+      if (sessRes) {
+        if (sessRes.revoked) {
+          localStorage.removeItem('billing_ledger_session');
+          router.replace('/login');
+          return;
+        }
+        setAdminSessions(sessRes.sessions);
+      }
+    };
+    trackAdminSession(true);
 
-    // 4. Also refresh immediately whenever user focuses the tab
-    const handleFocus = () => syncFromCloud();
+    // 3. Lightweight 60s sync (skipped automatically when tab is hidden or nothing changed)
+    const interval = setInterval(() => {
+      syncFromCloud(false);
+      trackAdminSession(false);
+    }, 60000);
+
+    // 4. Refresh when returning to tab (guarded by 15s cooldown)
+    const handleFocus = () => {
+      syncFromCloud(false);
+      trackAdminSession(false);
+    };
     window.addEventListener('focus', handleFocus);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        syncFromCloud();
+        syncFromCloud(false);
+        trackAdminSession(false);
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -123,7 +183,10 @@ export default function DailyBillingLedgerTerminal() {
     };
   }, [router]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (currentUser?.role === 'SUPER_ADMIN') {
+      await removeSuperAdminSession();
+    }
     if (typeof window !== 'undefined') {
       localStorage.removeItem('billing_ledger_session');
     }
@@ -145,6 +208,7 @@ export default function DailyBillingLedgerTerminal() {
       });
       if (res.ok) {
         const data = await res.json();
+        if (data?.version) ledgerVersionRef.current = String(data.version);
         if (data && data.entries) {
           setEntries(data.entries);
           if (typeof window !== 'undefined') {
@@ -183,6 +247,7 @@ export default function DailyBillingLedgerTerminal() {
       });
       if (res.ok) {
         const data = await res.json();
+        if (data?.version) ledgerVersionRef.current = String(data.version);
         if (data && data.settings) {
           const dates = Array.isArray(data.settings.unlockedDates)
             ? data.settings.unlockedDates
@@ -226,6 +291,12 @@ export default function DailyBillingLedgerTerminal() {
         }}
         onOpenDateAuthModal={() => setDateAuthModalOpen(true)}
         unlockedDatesCount={ledgerSettings.unlockedDates?.length || 0}
+        activeBrowsersCount={adminSessions.length}
+        onOpenBrowsersModal={async () => {
+          setBrowsersModalOpen(true);
+          const fresh = await fetchSuperAdminSessions();
+          if (fresh) setAdminSessions(fresh.sessions);
+        }}
       />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
@@ -267,6 +338,13 @@ export default function DailyBillingLedgerTerminal() {
         existingEntry={
           modalCompanyId ? entries[`${modalCompanyId}_${selectedDate}`] : undefined
         }
+      />
+
+      <SuperAdminBrowsersModal
+        isOpen={browsersModalOpen}
+        onClose={() => setBrowsersModalOpen(false)}
+        sessions={adminSessions}
+        onSessionsChange={setAdminSessions}
       />
     </div>
   );

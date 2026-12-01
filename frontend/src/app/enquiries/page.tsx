@@ -70,12 +70,14 @@ export default function EnquiriesPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editFileInputRef = useRef<HTMLInputElement>(null);
+  const enquiriesVersionRef = useRef<string | null>(null);
+  const lastEnquirySyncRef = useRef<number>(0);
 
   useEffect(() => {
-    loadEnquiries();
-    // Auto-sync every 10 seconds for real-time cross-device updates
-    const interval = setInterval(loadEnquiries, 10000);
-    const handleFocus = () => loadEnquiries();
+    loadEnquiries(true);
+    // Lightweight 60s background sync (skipped when hidden or unchanged)
+    const interval = setInterval(() => loadEnquiries(false), 60000);
+    const handleFocus = () => loadEnquiries(false);
     window.addEventListener('focus', handleFocus);
 
     return () => {
@@ -84,7 +86,15 @@ export default function EnquiriesPage() {
     };
   }, [search, statusFilter, typeFilter, page]);
 
-  const loadEnquiries = async () => {
+  const loadEnquiries = async (force = true) => {
+    if (!force && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - lastEnquirySyncRef.current < 15000) {
+      return;
+    }
+
     try {
       const params: Record<string, string> = {
         page: String(page),
@@ -93,9 +103,18 @@ export default function EnquiriesPage() {
       if (search) params.search = search;
       if (statusFilter) params.status = statusFilter;
       if (typeFilter) params.customerType = typeFilter;
+      if (!force && enquiriesVersionRef.current) {
+        params.version = enquiriesVersionRef.current;
+      }
 
       const res = await api.getEnquiries(params);
+      lastEnquirySyncRef.current = Date.now();
+      if (res?.unchanged) {
+        if (res.version) enquiriesVersionRef.current = String(res.version);
+        return;
+      }
       if (res.success) {
+        if (res.version) enquiriesVersionRef.current = String(res.version);
         setEnquiries(res.data);
         if (res.pagination) {
           setTotalPages(res.pagination.totalPages || 1);
@@ -216,8 +235,8 @@ export default function EnquiriesPage() {
     }
   };
 
-  // Open Edit Modal
-  const handleOpenEditModal = (enq: Enquiry) => {
+  // Open Edit Modal (load full attachments on demand)
+  const handleOpenEditModal = async (enq: Enquiry) => {
     setEditingEnquiry(enq);
     setCustomerName(enq.customerName || '');
     setCompanyName(enq.companyName || enq.customer?.companyName || '');
@@ -230,6 +249,17 @@ export default function EnquiriesPage() {
     setRemarks(enq.remarks || '');
     setAttachments(enq.attachments || []);
     setEditModalOpen(true);
+
+    if (enq.attachments && enq.attachments.length > 0 && enq.attachments.some((a) => !a.fileData)) {
+      try {
+        const fullRes = await api.getEnquiryById(enq.id);
+        if (fullRes?.success && fullRes.data?.attachments) {
+          setAttachments(fullRes.data.attachments);
+        }
+      } catch {
+        // Metadata remains editable even if full fetch fails
+      }
+    }
   };
 
   // Save Edited Enquiry Handler
@@ -324,7 +354,7 @@ export default function EnquiriesPage() {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={loadEnquiries}
+              onClick={() => loadEnquiries(true)}
               title="Refresh from cloud database"
               className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white transition-colors"
             >

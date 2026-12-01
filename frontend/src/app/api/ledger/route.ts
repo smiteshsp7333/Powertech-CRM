@@ -6,18 +6,30 @@ import {
   getCloudLedgerSettings,
   saveCloudLedgerSettings,
   toggleCloudDateUnlock,
+  getCloudLedgerVersion,
 } from '../../../lib/ledger/cloudStore';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const clientVersion = req.nextUrl.searchParams.get('version');
+    const serverVersion = await getCloudLedgerVersion();
+
+    if (clientVersion && serverVersion && clientVersion === serverVersion) {
+      return NextResponse.json({
+        success: true,
+        unchanged: true,
+        version: serverVersion,
+      });
+    }
+
     const [entries, settings] = await Promise.all([
       getCloudLedgerEntries(),
       getCloudLedgerSettings(),
     ]);
-    return NextResponse.json({ success: true, entries, settings });
+    return NextResponse.json({ success: true, entries, settings, version: serverVersion });
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to fetch cloud data' },
@@ -39,7 +51,8 @@ export async function POST(req: NextRequest) {
     }
 
     const updated = await saveSingleCloudEntry(entry);
-    return NextResponse.json({ success: true, entries: updated });
+    const version = await getCloudLedgerVersion();
+    return NextResponse.json({ success: true, entries: updated, version });
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to save cloud entry' },
@@ -73,7 +86,8 @@ export async function PATCH(req: NextRequest) {
     } else {
       settings = await getCloudLedgerSettings();
     }
-    return NextResponse.json({ success: true, settings });
+    const version = await getCloudLedgerVersion();
+    return NextResponse.json({ success: true, settings, version });
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to update ledger settings' },
@@ -96,7 +110,8 @@ export async function DELETE(req: NextRequest) {
     }
 
     const updated = await deleteSingleCloudEntry(companyId, date);
-    return NextResponse.json({ success: true, entries: updated });
+    const version = await getCloudLedgerVersion();
+    return NextResponse.json({ success: true, entries: updated, version });
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to delete entry' },
