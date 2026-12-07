@@ -61,7 +61,7 @@ export default function EnquiriesPage() {
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [customerType, setCustomerType] = useState<'INDIVIDUAL' | 'COMPANY'>('COMPANY');
-  const [status, setStatus] = useState<'OPEN' | 'QUOTATION_PREPARED' | 'ORDER_PLACED' | 'CANCELLED' | 'CLOSED_LOST'>('OPEN');
+  const [status, setStatus] = useState<string>('NEW_ENQUIRY');
   const [assignedUserId, setAssignedUserId] = useState('user-sales');
   const [requirements, setRequirements] = useState('');
   const [remarks, setRemarks] = useState('');
@@ -129,29 +129,44 @@ export default function EnquiriesPage() {
 
   // Quick In-Table Field Update (Instant sync to Upstash Redis)
   const handleQuickUpdateField = async (id: string, fields: Partial<Enquiry>) => {
+    const previous = enquiries;
     // Optimistic UI update
     setEnquiries((prev) =>
       prev.map((e) => (e.id === id ? { ...e, ...fields } : e))
     );
 
     try {
-      await api.updateEnquiry(id, {
+      const res = await api.updateEnquiry(id, {
         ...fields,
         performedBy: user?.name || 'Super Admin',
       });
-      loadEnquiries();
+      if (!res?.success) {
+        throw new Error(res?.error || 'Update did not persist on server');
+      }
+      await loadEnquiries(true);
     } catch (err: any) {
       console.error('Failed to quick-update enquiry field:', err);
-      loadEnquiries(); // rollback
+      setEnquiries(previous);
+      alert(err?.message || 'Failed to save change to cloud database. Please try again.');
+      loadEnquiries(true);
     }
   };
 
   // File Upload Helper: Reads drawings / CAD files into Base64 format
   const handleFileUpload = (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    setIsUploading(true);
 
+    const MAX_FILE_BYTES = 2.5 * 1024 * 1024;
     const fileList = Array.from(files);
+    const oversized = fileList.filter((f) => f.size > MAX_FILE_BYTES);
+    if (oversized.length > 0) {
+      alert(
+        `File "${oversized[0].name}" is ${formatFileSize(oversized[0].size)}. Maximum allowed size per file is 2.5 MB.`
+      );
+      return;
+    }
+
+    setIsUploading(true);
     const readers: Promise<EnquiryAttachment>[] = fileList.map((file) => {
       return new Promise((resolve) => {
         const reader = new FileReader();
@@ -228,7 +243,9 @@ export default function EnquiriesPage() {
       if (res.success) {
         setCreateModalOpen(false);
         resetForm();
-        loadEnquiries();
+        await loadEnquiries(true);
+      } else {
+        throw new Error(res?.error || 'Failed to save enquiry to cloud database');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to create enquiry');
@@ -243,7 +260,7 @@ export default function EnquiriesPage() {
     setPhone(enq.phone || '');
     setAddress(enq.address || '');
     setCustomerType(enq.customerType || 'COMPANY');
-    setStatus((enq.status as any) || 'OPEN');
+    setStatus(getStatusMeta(enq.status || 'NEW_ENQUIRY').key);
     setAssignedUserId(enq.assignedUserId || 'user-sales');
     setRequirements(enq.requirements || '');
     setRemarks(enq.remarks || '');
@@ -289,7 +306,9 @@ export default function EnquiriesPage() {
         setEditModalOpen(false);
         setEditingEnquiry(null);
         resetForm();
-        loadEnquiries();
+        await loadEnquiries(true);
+      } else {
+        throw new Error(res?.error || 'Failed to save changes to cloud database');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to update enquiry');
@@ -302,7 +321,7 @@ export default function EnquiriesPage() {
     setPhone('');
     setAddress('');
     setCustomerType('COMPANY');
-    setStatus('OPEN');
+    setStatus('NEW_ENQUIRY');
     setAssignedUserId('user-sales');
     setRequirements('');
     setRemarks('');
@@ -885,14 +904,14 @@ export default function EnquiriesPage() {
                     </label>
                     <select
                       value={status}
-                      onChange={(e) => setStatus(e.target.value as any)}
+                      onChange={(e) => setStatus(e.target.value)}
                       className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-bold"
                     >
-                      <option value="OPEN">Open</option>
-                      <option value="QUOTATION_PREPARED">Quotation Prepared</option>
-                      <option value="ORDER_PLACED">Order Placed</option>
-                      <option value="CANCELLED">Cancelled</option>
-                      <option value="CLOSED_LOST">Closed / Lost</option>
+                      {ENQUIRY_STATUSES.map((st) => (
+                        <option key={st.key} value={st.key}>
+                          {st.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   getCloudEnquiries,
+  getCloudEnquiryById,
   saveSingleCloudEnquiry,
   updateEnquiryField,
   deleteCloudEnquiry,
@@ -25,8 +26,7 @@ export async function GET(req: NextRequest) {
     const singleId = searchParams.get('id');
 
     if (singleId) {
-      const all = await getCloudEnquiries();
-      const found = all.find((e) => e.id === singleId);
+      const found = await getCloudEnquiryById(singleId);
       if (!found) {
         return NextResponse.json({ success: false, error: 'Enquiry not found' }, { status: 404 });
       }
