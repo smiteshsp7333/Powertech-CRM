@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { SYSTEM_ACCOUNTS } from '../../lib/ledger/companies';
 import { UserSession } from '../../types/ledger';
 import { syncSuperAdminSession } from '../../lib/auth/browserSession';
+import PwaInstallButton from '../../components/common/PwaInstallButton';
 import {
   Building2,
   Lock,
@@ -287,6 +288,10 @@ export default function LoginPage() {
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
+
+          <div className="mt-4 pt-4 border-t border-slate-800/80 empty:hidden">
+            <PwaInstallButton />
+          </div>
         </div>
 
         {/* Footer info */}

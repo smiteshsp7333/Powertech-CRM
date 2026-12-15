@@ -11,6 +11,7 @@ import {
   Building2,
   Monitor,
 } from 'lucide-react';
+import PwaInstallButton from '../common/PwaInstallButton';
 
 interface ExecutiveHeaderProps {
   activeView: 'DAILY' | 'MONTHLY';
@@ -57,8 +58,8 @@ export default function ExecutiveHeader({
 
   return (
     <header className="sticky top-0 z-40 bg-[#0d1527]/95 backdrop-blur-2xl border-b border-slate-800 transition-all">
-      {/* Top Status Bar */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-2.5 pb-2 flex items-center justify-between text-xs border-b border-slate-800/60">
+      {/* Top Status Bar (Respects iOS Safe Area Notch / Dynamic Island) */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between text-xs border-b border-slate-800/60">
         <div className="flex items-center gap-3">
           <span className="font-semibold text-white/90 font-mono tracking-wide">{timeStr}</span>
           <span className="h-3 w-px bg-white/20" />
@@ -71,6 +72,8 @@ export default function ExecutiveHeader({
         {/* User Profile & Cross-System Switcher & Logout */}
         {currentUser && (
           <div className="flex items-center gap-2.5 flex-wrap justify-end">
+            <PwaInstallButton compact />
+
             {/* Active Super Admin Browsers Pill */}
             {isSuperAdmin && onOpenBrowsersModal && (
               <button
