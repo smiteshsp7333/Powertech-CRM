@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { UserSession, CompanyDailyEntry } from '../../types/ledger';
 import {
@@ -8,6 +8,8 @@ import {
   saveCompanyDailyEntry,
   computeConsolidatedSummary,
   sanitizeEntry,
+  getLocalTodayDateStr,
+  isValidIsoDate,
   STORAGE_KEY,
 } from '../../lib/ledger/store';
 import {
@@ -26,11 +28,10 @@ export default function DailyBillingLedgerTerminal() {
   const router = useRouter();
   const [isMounted, setIsMounted] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toISOString().slice(0, 10)
-  );
+  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalTodayDateStr());
   const [activeView, setActiveView] = useState<'DAILY' | 'MONTHLY'>('DAILY');
   const [selectedCompanyFilter, setSelectedCompanyFilter] = useState<string | null>(null);
+  const [zoomPercent, setZoomPercent] = useState<number>(100);
 
   const [entries, setEntries] = useState<Record<string, CompanyDailyEntry>>({});
   const [ledgerSettings, setLedgerSettings] = useState<{
@@ -49,6 +50,21 @@ export default function DailyBillingLedgerTerminal() {
 
   const ledgerVersionRef = useRef<string | null>(null);
   const lastSyncAtRef = useRef<number>(0);
+  const lastAutoTodayRef = useRef<string>(getLocalTodayDateStr());
+
+  const handleSafeSetSelectedDate = (nextDate: string) => {
+    if (!isValidIsoDate(nextDate)) return;
+    setSelectedDate(nextDate);
+  };
+
+  // Compute the newest date that actually has submitted ledger entries
+  const latestEntryDate = useMemo(() => {
+    const dates = Object.values(entries)
+      .map((e) => e.date)
+      .filter((d) => isValidIsoDate(d))
+      .sort((a, b) => b.localeCompare(a));
+    return dates[0] || undefined;
+  }, [entries]);
 
   const syncFromCloud = async (force = false) => {
     if (!force && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
@@ -162,14 +178,25 @@ export default function DailyBillingLedgerTerminal() {
       trackAdminSession(false);
     }, 60000);
 
-    // 4. Refresh when returning to tab (guarded by 15s cooldown)
+    // 4. Refresh when returning to tab (guarded by 15s cooldown) and auto-advance date across midnight
+    const checkRolloverDate = () => {
+      const currentToday = getLocalTodayDateStr();
+      if (currentToday !== lastAutoTodayRef.current) {
+        const prevToday = lastAutoTodayRef.current;
+        lastAutoTodayRef.current = currentToday;
+        setSelectedDate((curr) => (curr === prevToday ? currentToday : curr));
+      }
+    };
+
     const handleFocus = () => {
+      checkRolloverDate();
       syncFromCloud(false);
       trackAdminSession(false);
     };
     window.addEventListener('focus', handleFocus);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
+        checkRolloverDate();
         syncFromCloud(false);
         trackAdminSession(false);
       }
@@ -297,9 +324,14 @@ export default function DailyBillingLedgerTerminal() {
           const fresh = await fetchSuperAdminSessions();
           if (fresh) setAdminSessions(fresh.sessions);
         }}
+        zoomPercent={zoomPercent}
+        onChangeZoom={setZoomPercent}
       />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+      <main
+        className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 transition-all"
+        style={zoomPercent !== 100 ? { zoom: zoomPercent / 100 } : undefined}
+      >
         {isOperator ? (
           <CompanyEntryView
             currentUser={currentUser}
@@ -310,7 +342,8 @@ export default function DailyBillingLedgerTerminal() {
         ) : (
           <MasterConsolidatedView
             selectedDate={selectedDate}
-            setSelectedDate={setSelectedDate}
+            setSelectedDate={handleSafeSetSelectedDate}
+            latestEntryDate={latestEntryDate}
             activeView={activeView}
             summaries={summaries}
             grandTotal={grandTotal}
@@ -335,6 +368,7 @@ export default function DailyBillingLedgerTerminal() {
         selectedDate={selectedDate}
         defaultCompanyId={modalCompanyId}
         onSave={handleSaveEntry}
+        allEntries={entries}
         existingEntry={
           modalCompanyId ? entries[`${modalCompanyId}_${selectedDate}`] : undefined
         }

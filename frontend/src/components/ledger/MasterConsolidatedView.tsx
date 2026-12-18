@@ -4,12 +4,14 @@ import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { CompanySummary, GroupGrandTotal, GroupCompany } from '../../types/ledger';
 import { SYSTEM_ACCOUNTS } from '../../lib/ledger/companies';
+import { getLocalTodayDateStr, isValidIsoDate, shiftIsoDate } from '../../lib/ledger/store';
 import {
   Building2,
   TrendingUp,
   CheckCircle2,
   Clock,
   Edit2,
+  ChevronLeft,
   ChevronRight,
   Calendar,
   Key,
@@ -29,6 +31,7 @@ import {
 interface MasterConsolidatedViewProps {
   selectedDate: string;
   setSelectedDate: (date: string) => void;
+  latestEntryDate?: string;
   activeView: 'DAILY' | 'MONTHLY';
   summaries: CompanySummary[];
   grandTotal: GroupGrandTotal;
@@ -48,6 +51,7 @@ export type DivisionFilter = 'ALL' | 'PVD' | 'LASER';
 export default function MasterConsolidatedView({
   selectedDate,
   setSelectedDate,
+  latestEntryDate,
   activeView,
   summaries,
   grandTotal,
@@ -65,7 +69,9 @@ export default function MasterConsolidatedView({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [selectedDivision, setSelectedDivision] = useState<DivisionFilter>('ALL');
   const [showDivisionBoxes, setShowDivisionBoxes] = useState<boolean>(true);
-  const [adminTargetDate, setAdminTargetDate] = useState<string>('2026-11-18');
+  const [adminTargetDate, setAdminTargetDate] = useState<string>(() =>
+    shiftIsoDate(getLocalTodayDateStr(), -1)
+  );
   const [localDateAuthModal, setLocalDateAuthModal] = useState(false);
 
   const isAuthModalOpen = showDateAuthModal !== undefined ? showDateAuthModal : localDateAuthModal;
@@ -218,10 +224,17 @@ export default function MasterConsolidatedView({
   const singleSummary = isIndividualView ? filteredSummaries[0] : null;
 
   const isMonthly = activeView === 'MONTHLY';
-  const monthName = new Date(selectedDate).toLocaleString('default', {
-    month: 'long',
-    year: 'numeric',
-  });
+  const todayIso = getLocalTodayDateStr();
+  const safeSelectedDate = isValidIsoDate(selectedDate) ? selectedDate : todayIso;
+  const monthName = useMemo(() => {
+    const [y, m, d] = safeSelectedDate.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleString('en-IN', {
+      month: 'long',
+      year: 'numeric',
+    });
+  }, [safeSelectedDate]);
+
+  const formatShortDate = (iso: string) => iso.split('-').reverse().join('-');
 
   const currentListTotalBill = useMemo(() => {
     return currentList.reduce((sum, s) => {
@@ -328,6 +341,72 @@ export default function MasterConsolidatedView({
 
   return (
     <div className="space-y-6">
+      {/* Top Quick Date Navigation & Filter Bar (Immediate access on Mobile & Desktop) */}
+      <div className="bg-[#0d1527] border border-slate-800/90 rounded-2xl p-3 sm:px-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setSelectedDate(shiftIsoDate(safeSelectedDate, -1))}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+            title="Previous Date"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span>Prev</span>
+          </button>
+
+          <div className="flex items-center gap-2 bg-[#0b1329] hover:bg-slate-900 px-3 py-1.5 rounded-xl text-xs text-white font-bold border border-blue-500/40 transition-all shadow-inner">
+            <Calendar className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <input
+              type="date"
+              value={safeSelectedDate}
+              onChange={(e) => {
+                if (isValidIsoDate(e.target.value)) {
+                  setSelectedDate(e.target.value);
+                }
+              }}
+              className="bg-transparent border-none text-white focus:outline-none cursor-pointer font-sans text-xs font-bold"
+              aria-label="Selected Ledger Date"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSelectedDate(shiftIsoDate(safeSelectedDate, 1))}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+            title="Next Date"
+          >
+            <span>Next</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setSelectedDate(todayIso)}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+              safeSelectedDate === todayIso
+                ? 'bg-blue-600 text-white border-blue-500 shadow-sm shadow-blue-600/30'
+                : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
+            }`}
+          >
+            Today ({formatShortDate(todayIso).slice(0, 5)})
+          </button>
+
+          {latestEntryDate && latestEntryDate !== safeSelectedDate && (
+            <button
+              type="button"
+              onClick={() => setSelectedDate(latestEntryDate)}
+              className="px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 transition-all cursor-pointer"
+            >
+              {grandTotal.submittedCount === 0 && !isMonthly
+                ? `No entries for ${formatShortDate(safeSelectedDate)} yet — View ${formatShortDate(latestEntryDate)}`
+                : `Latest Entry (${formatShortDate(latestEntryDate)})`}
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Super Admin Date Access Mini Status Bar */}
       <div className="flex items-center justify-between pb-1 flex-wrap gap-2">
         <button
@@ -948,8 +1027,12 @@ export default function MasterConsolidatedView({
                 <Calendar className="w-3.5 h-3.5 text-blue-400 shrink-0" />
                 <input
                   type="date"
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
+                  value={safeSelectedDate}
+                  onChange={(e) => {
+                    if (isValidIsoDate(e.target.value)) {
+                      setSelectedDate(e.target.value);
+                    }
+                  }}
                   className="bg-transparent border-none text-white focus:outline-none cursor-pointer font-sans text-xs"
                   title="Filter register by date"
                 />

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { CompanyDailyEntry } from '../../types/ledger';
 import { GROUP_COMPANIES } from '../../lib/ledger/companies';
+import { isValidIsoDate } from '../../lib/ledger/store';
 import { X, Check, Building2, Calendar, AlertCircle } from 'lucide-react';
 
 interface DailyEntryModalProps {
@@ -11,6 +12,7 @@ interface DailyEntryModalProps {
   selectedDate: string;
   defaultCompanyId?: string;
   existingEntry?: CompanyDailyEntry;
+  allEntries?: Record<string, CompanyDailyEntry>;
   onSave: (entry: CompanyDailyEntry) => void;
 }
 
@@ -20,6 +22,7 @@ export default function DailyEntryModal({
   selectedDate,
   defaultCompanyId,
   existingEntry,
+  allEntries,
   onSave,
 }: DailyEntryModalProps) {
   const [companyId, setCompanyId] = useState(defaultCompanyId || GROUP_COMPANIES[0].id);
@@ -48,31 +51,37 @@ export default function DailyEntryModal({
     return `${formatted}, ${time}`;
   };
 
+  const activeMatchedEntry =
+    allEntries?.[`${companyId}_${date}`] ??
+    (existingEntry && existingEntry.companyId === companyId && existingEntry.date === date
+      ? existingEntry
+      : undefined);
+
   useEffect(() => {
-    if (existingEntry) {
+    if (activeMatchedEntry) {
       const bWithGst =
-        existingEntry.billingWithGst !== undefined && existingEntry.billingWithGst !== null
-          ? existingEntry.billingWithGst
-          : existingEntry.billing !== undefined && existingEntry.billing !== null
-          ? Math.round(existingEntry.billing * 1.18)
-          : existingEntry.todayBilling ?? '';
+        activeMatchedEntry.billingWithGst !== undefined && activeMatchedEntry.billingWithGst !== null
+          ? activeMatchedEntry.billingWithGst
+          : activeMatchedEntry.billing !== undefined && activeMatchedEntry.billing !== null
+          ? Math.round(activeMatchedEntry.billing * 1.18)
+          : activeMatchedEntry.todayBilling ?? '';
       setBillingWithGst(String(bWithGst));
       setOtherBilling(
-        existingEntry.otherBilling !== undefined && existingEntry.otherBilling !== null
-          ? String(existingEntry.otherBilling)
+        activeMatchedEntry.otherBilling !== undefined && activeMatchedEntry.otherBilling !== null
+          ? String(activeMatchedEntry.otherBilling)
           : '0'
       );
       setPaymentCollection(
-        existingEntry.paymentCollection !== undefined && existingEntry.paymentCollection !== null
-          ? String(existingEntry.paymentCollection)
+        activeMatchedEntry.paymentCollection !== undefined && activeMatchedEntry.paymentCollection !== null
+          ? String(activeMatchedEntry.paymentCollection)
           : ''
       );
       setOtherPayment(
-        existingEntry.otherPayment !== undefined && existingEntry.otherPayment !== null
-          ? String(existingEntry.otherPayment)
+        activeMatchedEntry.otherPayment !== undefined && activeMatchedEntry.otherPayment !== null
+          ? String(activeMatchedEntry.otherPayment)
           : '0'
       );
-      setPaymentReceivedAt(existingEntry.paymentReceivedAt || getDefaultDateTime(existingEntry.date));
+      setPaymentReceivedAt(activeMatchedEntry.paymentReceivedAt || getDefaultDateTime(activeMatchedEntry.date));
     } else {
       setBillingWithGst('');
       setOtherBilling('0');
@@ -80,7 +89,7 @@ export default function DailyEntryModal({
       setOtherPayment('0');
       setPaymentReceivedAt(getDefaultDateTime(date));
     }
-  }, [existingEntry, date, isOpen]);
+  }, [activeMatchedEntry, date, companyId, isOpen]);
 
   if (!isOpen) return null;
 
@@ -206,7 +215,9 @@ export default function DailyEntryModal({
               <input
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  if (isValidIsoDate(e.target.value)) setDate(e.target.value);
+                }}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-sans font-semibold focus:outline-none focus:border-blue-500 transition-all"
                 required
               />

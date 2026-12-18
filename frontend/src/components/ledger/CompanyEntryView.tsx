@@ -7,6 +7,8 @@ import {
   getCompanyEntries,
   saveCompanyDailyEntry,
   deleteCompanyDailyEntry,
+  getLocalTodayDateStr,
+  isValidIsoDate,
 } from '../../lib/ledger/store';
 import {
   Calendar,
@@ -37,8 +39,7 @@ export default function CompanyEntryView({
   const assignedCompanyId = currentUser.companyId || 'merit-i-laser';
   const company = GROUP_COMPANIES.find((c) => c.id === assignedCompanyId) || GROUP_COMPANIES[0];
 
-  const today = new Date();
-  const todayDateStr = today.toISOString().slice(0, 10);
+  const todayDateStr = getLocalTodayDateStr();
 
   const activeUnlockedDates =
     Array.isArray(unlockedDates) && unlockedDates.length > 0
@@ -269,6 +270,7 @@ export default function CompanyEntryView({
               type="date"
               value={date}
               onChange={(e) => {
+                if (!isValidIsoDate(e.target.value)) return;
                 setDate(e.target.value);
                 refreshHistory(e.target.value);
               }}

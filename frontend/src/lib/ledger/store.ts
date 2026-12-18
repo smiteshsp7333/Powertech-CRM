@@ -3,6 +3,23 @@ import { GROUP_COMPANIES } from './companies';
 
 export const STORAGE_KEY = 'group_billing_ledger_nov2026_v5';
 
+export function getLocalTodayDateStr(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function isValidIsoDate(val: string | undefined | null): val is string {
+  return Boolean(val && /^\d{4}-\d{2}-\d{2}$/.test(val));
+}
+
+export function shiftIsoDate(dateStr: string, deltaDays: number): string {
+  if (!isValidIsoDate(dateStr)) return getLocalTodayDateStr();
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return getLocalTodayDateStr(new Date(y, m - 1, d + deltaDays));
+}
+
 // Audited November figures from client spreadsheet (Period: 01/11/2026 - 17/11/2026)
 // Stored under date 2026-11-17 as historical audited baseline
 export const SEED_ENTRIES: CompanyDailyEntry[] = [
@@ -321,12 +338,13 @@ export function computeConsolidatedSummary(
   summaries: CompanySummary[];
   grandTotal: GroupGrandTotal;
 } {
-  const targetMonthPrefix = targetDate.slice(0, 7); // e.g. "2026-11"
+  const safeDate = isValidIsoDate(targetDate) ? targetDate : getLocalTodayDateStr();
+  const targetMonthPrefix = safeDate.slice(0, 7); // e.g. "2026-12"
 
   const allEntriesList = Object.values(entriesMap);
 
   const summaries: CompanySummary[] = GROUP_COMPANIES.map((company) => {
-    const todayKey = `${company.id}_${targetDate}`;
+    const todayKey = `${company.id}_${safeDate}`;
 
     const companyMonthEntries = allEntriesList
       .filter((e) => e.companyId === company.id && e.date.startsWith(targetMonthPrefix))

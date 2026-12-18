@@ -10,6 +10,8 @@ import {
   ShieldCheck,
   Building2,
   Monitor,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import PwaInstallButton from '../common/PwaInstallButton';
 
@@ -23,6 +25,8 @@ interface ExecutiveHeaderProps {
   unlockedDatesCount?: number;
   activeBrowsersCount?: number;
   onOpenBrowsersModal?: () => void;
+  zoomPercent?: number;
+  onChangeZoom?: (next: number) => void;
 }
 
 export default function ExecutiveHeader({
@@ -35,6 +39,8 @@ export default function ExecutiveHeader({
   unlockedDatesCount = 0,
   activeBrowsersCount = 0,
   onOpenBrowsersModal,
+  zoomPercent = 100,
+  onChangeZoom,
 }: ExecutiveHeaderProps) {
   const [timeStr, setTimeStr] = useState('');
 
@@ -208,6 +214,38 @@ export default function ExecutiveHeader({
                   <span className="w-2 h-2 rounded-full bg-slate-500" />
                 )}
               </button>
+            )}
+
+            {/* In-App Zoom Controls (Helpful on iOS Home Screen / Mobile) */}
+            {onChangeZoom && (
+              <div className="flex items-center bg-[#0b1329] border border-slate-700/80 rounded-full p-0.5 text-[11px] font-bold text-slate-200">
+                <button
+                  type="button"
+                  onClick={() => onChangeZoom(Math.max(70, zoomPercent - 10))}
+                  title="Zoom Out"
+                  className="p-1.5 rounded-full hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  aria-label="Zoom Out"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeZoom(100)}
+                  title="Reset Zoom to 100%"
+                  className="px-1.5 text-[10px] font-mono text-slate-300 hover:text-white cursor-pointer"
+                >
+                  {zoomPercent}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeZoom(Math.min(150, zoomPercent + 10))}
+                  title="Zoom In"
+                  className="p-1.5 rounded-full hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  aria-label="Zoom In"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+              </div>
             )}
           </div>
         </div>
